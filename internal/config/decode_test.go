@@ -220,6 +220,47 @@ routes:
 	}
 }
 
+func TestDecodeConfigJWTAuthentication(t *testing.T) {
+	const input = `
+jwt_providers:
+  company-sso:
+    issuer: https://identity.example.com/
+    audiences: [devgate-api, orders-api]
+    jwks_url: https://identity.example.com/.well-known/jwks.json
+    algorithms: [RS256]
+routes:
+  - name: orders
+    path_prefix: /api/orders
+    direct_response:
+      status: 204
+    authentication:
+      jwt:
+        provider: company-sso
+`
+	got, err := decodeConfig(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("decodeConfig() error = %v", err)
+	}
+	wantProviders := map[string]JWTProviderConfig{
+		"company-sso": {
+			Issuer:     "https://identity.example.com/",
+			Audiences:  []string{"devgate-api", "orders-api"},
+			JWKSURL:    "https://identity.example.com/.well-known/jwks.json",
+			Algorithms: []string{"RS256"},
+		},
+	}
+	if !reflect.DeepEqual(got.JWTProviders, wantProviders) {
+		t.Errorf("decodeConfig().JWTProviders = %+v, want %+v", got.JWTProviders, wantProviders)
+	}
+	if len(got.Routes) != 1 {
+		t.Fatalf("decodeConfig() route count = %d, want 1", len(got.Routes))
+	}
+	wantAuth := &AuthenticationConfig{JWT: &JWTAuthenticationConfig{Provider: "company-sso"}}
+	if !reflect.DeepEqual(got.Routes[0].Authentication, wantAuth) {
+		t.Errorf("decodeConfig().Routes[0].Authentication = %+v, want %+v", got.Routes[0].Authentication, wantAuth)
+	}
+}
+
 func TestDecodeConfigRejectsUnknownAuthenticationFields(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -248,6 +289,23 @@ routes:
 api_keys:
   internal-service:
     value: secret
+`,
+		},
+		{
+			name: "JWT policy",
+			input: `
+routes:
+  - authentication:
+      jwt:
+        provider_name: company-sso
+`,
+		},
+		{
+			name: "JWT provider",
+			input: `
+jwt_providers:
+  company-sso:
+    audience: devgate-api
 `,
 		},
 	}
