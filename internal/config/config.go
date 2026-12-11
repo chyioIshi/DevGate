@@ -49,6 +49,7 @@ type Config struct {
 	ErrorResponses                  map[int]ErrorResponseConfig
 	Redis                           RedisConfig
 	APIKeys                         map[string]APIKeyDigest
+	JWTProviders                    map[string]JWTProviderConfig
 }
 
 // RedisConfig configures the shared Redis connection used by distributed
@@ -219,6 +220,7 @@ func Load() (Config, error) {
 	config.Routes = routesConfig.Routes
 	config.ErrorResponses = routesConfig.ErrorResponses
 	config.APIKeys = apiKeyDigests
+	config.JWTProviders = routesConfig.JWTProviders
 
 	return config, nil
 }

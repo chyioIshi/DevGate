@@ -284,6 +284,74 @@ routes:
 	}
 }
 
+func TestLoadJWTProviders(t *testing.T) {
+	clearConfigEnv(t)
+	configPath := writeConfigFile(t, `
+jwt_providers:
+  company-sso:
+    issuer: https://identity.example.com/
+    audiences: [devgate-api, orders-api]
+    jwks_url: https://identity.example.com/.well-known/jwks.json
+    algorithms: [RS256]
+routes:
+  - name: orders
+    path_prefix: /api/orders
+    direct_response:
+      status: 204
+    authentication:
+      jwt:
+        provider: company-sso
+`)
+	t.Setenv(envConfigFile, configPath)
+
+	got, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	wantProviders := map[string]JWTProviderConfig{
+		"company-sso": jwtProviderConfigForTest("devgate-api", "orders-api"),
+	}
+	if !reflect.DeepEqual(got.JWTProviders, wantProviders) {
+		t.Errorf("Config.JWTProviders = %+v, want %+v", got.JWTProviders, wantProviders)
+	}
+	if len(got.Routes) != 1 {
+		t.Fatalf("Config.Routes count = %d, want 1", len(got.Routes))
+	}
+	wantAuth := &AuthenticationConfig{JWT: &JWTAuthenticationConfig{Provider: "company-sso"}}
+	if !reflect.DeepEqual(got.Routes[0].Authentication, wantAuth) {
+		t.Errorf("Config.Routes[0].Authentication = %+v, want %+v", got.Routes[0].Authentication, wantAuth)
+	}
+}
+
+func TestLoadRejectsInvalidJWTProvider(t *testing.T) {
+	clearConfigEnv(t)
+	configPath := writeConfigFile(t, `
+jwt_providers:
+  company-sso:
+    issuer: https://identity.example.com/
+    audiences: [devgate-api]
+    jwks_url: https://identity.example.com/.well-known/jwks.json
+    algorithms: [HS256]
+routes:
+  - name: public
+    path_prefix: /
+    direct_response:
+      status: 204
+`)
+	t.Setenv(envConfigFile, configPath)
+
+	got, err := Load()
+	if err == nil {
+		t.Fatal("Load() error = nil, want JWT provider validation error")
+	}
+	assertZeroConfig(t, got)
+	const want = `validate route configuration: algorithms of jwt provider "company-sso" must contain only RS256`
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("Load() error = %q, want error containing %q", err, want)
+	}
+}
+
 func TestLoadRejectsInvalidTrustedProxyCIDRs(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -908,6 +976,9 @@ func assertConfigEqual(t *testing.T, got, want Config) {
 	}
 	if !reflect.DeepEqual(got.APIKeys, want.APIKeys) {
 		t.Errorf("Config.APIKeys = %+v, want %+v", got.APIKeys, want.APIKeys)
+	}
+	if !reflect.DeepEqual(got.JWTProviders, want.JWTProviders) {
+		t.Error("Config.JWTProviders differs from expected value")
 	}
 	if !slices.Equal(got.TrustedProxyCIDRs, want.TrustedProxyCIDRs) {
 		t.Errorf(

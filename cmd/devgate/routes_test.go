@@ -996,6 +996,9 @@ func TestAuthenticationPolicyFromConfig(t *testing.T) {
 	if gotEmpty.APIKey != nil {
 		t.Errorf("authenticationPolicyFromConfig().APIKey = %#v, want nil", gotEmpty.APIKey)
 	}
+	if gotEmpty.JWT != nil {
+		t.Errorf("authenticationPolicyFromConfig().JWT = %#v, want nil", gotEmpty.JWT)
+	}
 
 	cfg := &config.AuthenticationConfig{
 		APIKey: &config.APIKeyAuthenticationConfig{
@@ -1020,6 +1023,32 @@ func TestAuthenticationPolicyFromConfig(t *testing.T) {
 			"mutating mapped credentials changed config credential to %q",
 			cfg.APIKey.Credentials[0],
 		)
+	}
+}
+
+func TestRoutesFromConfigMapsJWTAuthentication(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.RouteConfig{
+		Name:           "orders",
+		PathPrefix:     "/orders",
+		DirectResponse: &config.DirectResponseConfig{StatusCode: http.StatusNoContent},
+		Authentication: &config.AuthenticationConfig{
+			JWT: &config.JWTAuthenticationConfig{Provider: "company-sso"},
+		},
+	}
+	routes, err := routesFromConfig([]config.RouteConfig{cfg})
+	if err != nil {
+		t.Fatalf("routesFromConfig() error = %v", err)
+	}
+	if len(routes) != 1 {
+		t.Fatalf("routesFromConfig() route count = %d, want 1", len(routes))
+	}
+	want := &router.AuthenticationPolicy{
+		JWT: &router.JWTAuthenticationPolicy{Provider: "company-sso"},
+	}
+	if got := routes[0].Authentication; !reflect.DeepEqual(got, want) {
+		t.Errorf("route authentication = %+v, want %+v", got, want)
 	}
 }
 

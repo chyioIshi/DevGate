@@ -1706,6 +1706,44 @@ func TestRouteRuntimeRequiresAPIKeyPolicy(t *testing.T) {
 	}
 }
 
+func TestRouteRuntimeRejectsJWTUntilMiddlewareIsAvailable(t *testing.T) {
+	route := testAuthenticatedDirectResponseRoute()
+	route.PathPrefix = "/protected"
+	route.Authentication = &router.AuthenticationPolicy{
+		JWT: &router.JWTAuthenticationPolicy{Provider: "company-sso"},
+	}
+	routes := []router.Route{route}
+	if _, err := router.New(routes); err != nil {
+		t.Fatalf("router.New() error = %v, want a valid JWT route", err)
+	}
+	apiKeyFactory := func(
+		http.Handler,
+		router.APIKeyAuthenticationPolicy,
+		apikey.ErrorResponder,
+		apikey.Observer,
+	) (http.Handler, error) {
+		t.Fatal("API key factory called for a JWT route")
+		return nil, nil
+	}
+
+	runtime, err := routeRuntimeForAuthenticationTest(
+		routes,
+		newTestRateLimiterFactory(),
+		apiKeyFactory,
+		newTestAuthenticationMetrics(),
+	)
+	if err == nil {
+		t.Fatal("routeRuntimeFromRoutes() error = nil, want startup to fail without JWT middleware")
+	}
+	if runtime != nil {
+		t.Error("routeRuntimeFromRoutes() returned a runtime for an unprotected JWT route")
+	}
+	const want = `route "protected": JWT authentication is not supported yet`
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("routeRuntimeFromRoutes() error = %q, want error containing %q", err, want)
+	}
+}
+
 func TestHandlersFromRoutesAppliesRequestTimeout(t *testing.T) {
 	transport := &contextBlockingRoundTripper{}
 	routes := []router.Route{

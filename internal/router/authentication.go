@@ -12,6 +12,7 @@ import (
 // route.
 type AuthenticationPolicy struct {
 	APIKey *APIKeyAuthenticationPolicy
+	JWT    *JWTAuthenticationPolicy
 }
 
 // APIKeyAuthenticationPolicy defines the request header and named credentials
@@ -22,16 +23,31 @@ type APIKeyAuthenticationPolicy struct {
 }
 
 func (p AuthenticationPolicy) validate() error {
-	if p.APIKey == nil {
+	if p.APIKey == nil && p.JWT == nil {
 		return errors.New(
-			"API key was not provided",
+			"no authentication policy provided",
 		)
 	}
-	if err := p.APIKey.validate(); err != nil {
-		return fmt.Errorf(
-			"API key policy: %w",
-			err,
+	if p.APIKey != nil && p.JWT != nil {
+		return errors.New(
+			"API key and JWT policies cannot be provided at the same time",
 		)
+	}
+	if p.APIKey != nil {
+		if err := p.APIKey.validate(); err != nil {
+			return fmt.Errorf(
+				"API key policy: %w",
+				err,
+			)
+		}
+	}
+	if p.JWT != nil {
+		if err := p.JWT.validate(); err != nil {
+			return fmt.Errorf(
+				"JWT policy: %w",
+				err,
+			)
+		}
 	}
 	return nil
 }
@@ -73,6 +89,23 @@ func (p APIKeyAuthenticationPolicy) validate() error {
 			)
 		}
 		seen[credential] = struct{}{}
+	}
+	return nil
+}
+
+// JWTAuthenticationPolicy references the named JWT provider for a route.
+type JWTAuthenticationPolicy struct {
+	Provider string
+}
+
+func (p JWTAuthenticationPolicy) validate() error {
+	if strings.TrimSpace(p.Provider) == "" {
+		return errors.New("provider of JWT must not be empty")
+	}
+	if p.Provider != strings.TrimSpace(p.Provider) {
+		return errors.New(
+			"provider of JWT must not have leading or trailing whitespace",
+		)
 	}
 	return nil
 }

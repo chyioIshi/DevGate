@@ -283,5 +283,9 @@ func authenticationPolicyFromConfig(
 		routeAuthPolicy.APIKey.Header = authConfig.APIKey.Header
 		routeAuthPolicy.APIKey.Credentials = credentialsClone
 	}
+	if authConfig.JWT != nil {
+		routeAuthPolicy.JWT = &router.JWTAuthenticationPolicy{}
+		routeAuthPolicy.JWT.Provider = authConfig.JWT.Provider
+	}
 	return routeAuthPolicy
 }

@@ -11,6 +11,7 @@ func TestNewValidatesAuthenticationPolicy(t *testing.T) {
 		authentication *AuthenticationPolicy
 		wantMessage    string
 	}{
+		{name: "no authentication on a public route"},
 		{
 			name: "valid API key policy",
 			authentication: &AuthenticationPolicy{
@@ -21,9 +22,47 @@ func TestNewValidatesAuthenticationPolicy(t *testing.T) {
 			},
 		},
 		{
-			name:           "missing API key policy",
+			name:           "missing authentication mechanism",
 			authentication: &AuthenticationPolicy{},
-			wantMessage:    "API key was not provided",
+			wantMessage:    "no authentication policy provided",
+		},
+		{
+			name: "valid JWT policy",
+			authentication: &AuthenticationPolicy{
+				JWT: &JWTAuthenticationPolicy{Provider: "company-sso"},
+			},
+		},
+		{
+			name: "both mechanisms configured",
+			authentication: &AuthenticationPolicy{
+				APIKey: &APIKeyAuthenticationPolicy{
+					Header:      "X-API-Key",
+					Credentials: []string{"internal-service"},
+				},
+				JWT: &JWTAuthenticationPolicy{Provider: "company-sso"},
+			},
+			wantMessage: "API key and JWT policies cannot be provided at the same time",
+		},
+		{
+			name: "missing JWT provider",
+			authentication: &AuthenticationPolicy{
+				JWT: &JWTAuthenticationPolicy{},
+			},
+			wantMessage: "JWT policy: provider of JWT must not be empty",
+		},
+		{
+			name: "blank JWT provider",
+			authentication: &AuthenticationPolicy{
+				JWT: &JWTAuthenticationPolicy{Provider: " \t "},
+			},
+			wantMessage: "JWT policy: provider of JWT must not be empty",
+		},
+		{
+			name: "JWT provider with surrounding whitespace",
+			authentication: &AuthenticationPolicy{
+				JWT: &JWTAuthenticationPolicy{Provider: "company-sso "},
+			},
+			wantMessage: "JWT policy: provider of JWT must not have leading or trailing whitespace",
 		},
 		{
 			name: "empty header",
@@ -121,7 +160,7 @@ func TestNewValidatesAuthenticationPolicy(t *testing.T) {
 			if !strings.Contains(err.Error(), "authentication policy:") {
 				t.Errorf("New() error = %q, want authentication policy context", err)
 			}
-			if tt.authentication.APIKey != nil &&
+			if tt.authentication.APIKey != nil && tt.authentication.JWT == nil &&
 				!strings.Contains(err.Error(), "API key policy:") {
 				t.Errorf("New() error = %q, want API key policy context", err)
 			}
