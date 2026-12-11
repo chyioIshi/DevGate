@@ -74,6 +74,12 @@ Authentication exports
 `api_key`, and the outcome is `authenticated` or `rejected`. Credential names
 and secret values are intentionally excluded from metric labels.
 
+DevGate can parse and validate `jwt_providers` and route-level
+`authentication.jwt` configuration, but JWT authentication is not available
+at runtime yet. If a route selects JWT, DevGate refuses to start and names the
+route in the error. Leave JWT policies out of deployed route definitions until
+JWT authentication is supported.
+
 ## TLS termination
 
 DevGate serves plaintext HTTP by default. Configure both PEM files to terminate

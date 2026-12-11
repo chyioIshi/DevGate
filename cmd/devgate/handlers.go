@@ -440,6 +440,12 @@ func routeRuntimeFromRoutes(
 			)
 		}
 		if route.Authentication != nil {
+			if route.Authentication.JWT != nil {
+				return nil, fmt.Errorf(
+					"route %q: JWT authentication is not supported yet",
+					route.Name,
+				)
+			}
 			if apiKeyFactory == nil {
 				return nil, fmt.Errorf(
 					"create API key middleware for route %q: API key middleware factory was not provided",

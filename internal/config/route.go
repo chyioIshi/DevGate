@@ -145,6 +145,7 @@ type PassiveHealthCheckConfig struct {
 // AuthenticationConfig selects the authentication policy applied to a route.
 type AuthenticationConfig struct {
 	APIKey *APIKeyAuthenticationConfig `yaml:"api_key"`
+	JWT    *JWTAuthenticationConfig    `yaml:"jwt"`
 }
 
 // APIKeyAuthenticationConfig configures API-key authentication for a route.
@@ -153,14 +154,28 @@ type APIKeyAuthenticationConfig struct {
 	Credentials []string `yaml:"credentials"`
 }
 
+// JWTAuthenticationConfig references the named JWT provider for a route.
+type JWTAuthenticationConfig struct {
+	Provider string `yaml:"provider"`
+}
+
 // APIKeyCredentialConfig identifies the environment variable containing an
 // API-key secret.
 type APIKeyCredentialConfig struct {
 	ValueEnv string `yaml:"value_env"`
 }
 
+// JWTProviderConfig describes the trust settings for a JWT provider.
+type JWTProviderConfig struct {
+	Issuer     string   `yaml:"issuer"`
+	Audiences  []string `yaml:"audiences"`
+	JWKSURL    string   `yaml:"jwks_url"`
+	Algorithms []string `yaml:"algorithms"`
+}
+
 type fileConfig struct {
 	APIKeys        map[string]APIKeyCredentialConfig `yaml:"api_keys"`
+	JWTProviders   map[string]JWTProviderConfig      `yaml:"jwt_providers"`
 	Routes         []RouteConfig                     `yaml:"routes"`
 	ErrorResponses map[int]ErrorResponseConfig       `yaml:"error_responses"`
 }
