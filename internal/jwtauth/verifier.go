@@ -30,14 +30,8 @@ func NewVerifier(
 	issuer string,
 	audiences []string,
 ) (*Verifier, error) {
-	if publicKey == nil {
-		return nil, errors.New("public key is required")
-	}
-	if publicKey.N == nil || publicKey.N.BitLen() < 2048 || publicKey.N.Bit(0) == 0 || publicKey.N.Sign() <= 0 {
-		return nil, errors.New("public key is invalid")
-	}
-	if publicKey.E < 2 || publicKey.E > 1<<31-1 || publicKey.E%2 == 0 {
-		return nil, errors.New("public key is invalid")
+	if err := validateRS256PublicKey(publicKey); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(issuer) == "" {
 		return nil, errors.New("issuer is required")
@@ -100,4 +94,17 @@ func (v *Verifier) Verify(rawToken string) (VerifiedIdentity, error) {
 		Issuer:  v.issuer,
 		Subject: claims.Subject,
 	}, nil
+}
+
+func validateRS256PublicKey(key *rsa.PublicKey) error {
+	if key == nil {
+		return errors.New("public key is required")
+	}
+	if key.N == nil || key.N.BitLen() < 2048 || key.N.Bit(0) == 0 || key.N.Sign() <= 0 {
+		return errors.New("public key is invalid")
+	}
+	if key.E < 2 || key.E > 1<<31-1 || key.E%2 == 0 {
+		return errors.New("public key is invalid")
+	}
+	return nil
 }
