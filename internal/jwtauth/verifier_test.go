@@ -196,6 +196,78 @@ func TestVerifierRejectsInvalidTokens(t *testing.T) {
 	})
 }
 
+func TestVerifierWithKeySource(t *testing.T) {
+	const issuer = "https://issuer.example.com"
+	const kid = "signing-key"
+	key := newTestRSAKey(t)
+	otherKey := newTestRSAKey(t)
+	claims := jwt.RegisteredClaims{
+		Issuer:    issuer,
+		Subject:   "user-42",
+		Audience:  jwt.ClaimStrings{"orders-api"},
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+	}
+	tests := []struct {
+		name       string
+		headerKID  any
+		sourceKey  *rsa.PublicKey
+		found      bool
+		wantLookup string
+		wantOK     bool
+	}{
+		{name: "matching key", headerKID: kid, sourceKey: &key.PublicKey, found: true, wantLookup: kid, wantOK: true},
+		{name: "missing kid"},
+		{name: "non-string kid", headerKID: 42},
+		{name: "blank kid", headerKID: " \t "},
+		{name: "unknown kid", headerKID: "unknown", wantLookup: "unknown"},
+		{name: "nil key on hit", headerKID: kid, found: true, wantLookup: kid},
+		{name: "invalid key on hit", headerKID: kid, sourceKey: &rsa.PublicKey{}, found: true, wantLookup: kid},
+		{name: "wrong signing key", headerKID: kid, sourceKey: &otherKey.PublicKey, found: true, wantLookup: kid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var lookups []string
+			source := signingKeySourceFunc(func(id string) (*rsa.PublicKey, bool) {
+				lookups = append(lookups, id)
+				return tt.sourceKey, tt.found
+			})
+			verifier, err := NewVerifierWithKeySource(issuer, []string{"orders-api"}, source)
+			if err != nil {
+				t.Fatalf("NewVerifierWithKeySource() error = %v", err)
+			}
+			token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+			if tt.headerKID != nil {
+				token.Header["kid"] = tt.headerKID
+			}
+			raw, err := token.SignedString(key)
+			if err != nil {
+				t.Fatalf("sign test JWT: %v", err)
+			}
+			if tt.wantOK {
+				want := VerifiedIdentity{Issuer: issuer, Subject: claims.Subject}
+				if got, err := verifier.Verify(raw); err != nil || got != want {
+					t.Errorf("Verify() = %+v, %v; want %+v, nil", got, err, want)
+				}
+			} else {
+				assertTokenRejected(t, verifier, raw)
+			}
+			var wantLookups []string
+			if tt.wantLookup != "" {
+				wantLookups = []string{tt.wantLookup}
+			}
+			if !slices.Equal(lookups, wantLookups) {
+				t.Errorf("lookups = %q, want %q", lookups, wantLookups)
+			}
+		})
+	}
+}
+
+type signingKeySourceFunc func(string) (*rsa.PublicKey, bool)
+
+func (fn signingKeySourceFunc) Lookup(kid string) (*rsa.PublicKey, bool) {
+	return fn(kid)
+}
+
 func TestVerifierRejectsUninitializedInstances(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
