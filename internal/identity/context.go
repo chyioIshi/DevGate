@@ -5,13 +5,19 @@ import "context"
 // Method identifies the mechanism that authenticated a request.
 type Method string
 
-// MethodAPIKey identifies API-key authentication.
-const MethodAPIKey Method = "api_key"
+const (
+	// MethodAPIKey identifies API-key authentication.
+	MethodAPIKey Method = "api_key"
+	// MethodJWT identifies JWT authentication.
+	MethodJWT Method = "jwt"
+)
 
 type contextKey struct{}
 
 // Identity describes the authenticated subject associated with a request.
 type Identity struct {
+	// Issuer identifies the JWT issuer. It is empty for API-key authentication.
+	Issuer  string
 	Subject string
 	Method  Method
 }
