@@ -1760,7 +1760,9 @@ func TestRouteRuntimeRejectsJWTUntilMiddlewareIsAvailable(t *testing.T) {
 func TestRouteRuntimePreservesJWTFactoryError(t *testing.T) {
 	route := testJWTDirectResponseRoute()
 	cause := errors.New("JWT provider unavailable")
-	factory := func(http.Handler, router.JWTAuthenticationPolicy, jwtauth.ErrorResponder) (http.Handler, error) {
+	factory := func(
+		http.Handler, router.JWTAuthenticationPolicy, jwtauth.ErrorResponder, jwtauth.Observer,
+	) (http.Handler, error) {
 		return nil, cause
 	}
 	runtime, err := routeRuntimeForAuthenticationTest(
@@ -1783,6 +1785,7 @@ func TestRouteRuntimeAppliesJWTBeforeRateLimit(t *testing.T) {
 	}
 	factory := func(
 		next http.Handler, policy router.JWTAuthenticationPolicy, responder jwtauth.ErrorResponder,
+		_ jwtauth.Observer,
 	) (http.Handler, error) {
 		if policy.Provider != route.Authentication.JWT.Provider {
 			t.Errorf("JWT factory received provider %q, want %q", policy.Provider, route.Authentication.JWT.Provider)

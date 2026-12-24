@@ -61,7 +61,7 @@ func TestNewMiddlewareRejectsMissingDependencies(t *testing.T) {
 		{name: "missing verifier", next: http.NotFoundHandler()},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got, err := NewMiddleware(tt.next, tt.verifier, nil); got != nil || err == nil {
+			if got, err := NewMiddleware(tt.next, tt.verifier, nil, nil); got != nil || err == nil {
 				t.Fatal("NewMiddleware() must return a nil handler and an error")
 			}
 		})
@@ -91,9 +91,14 @@ func TestJWTMiddleware(t *testing.T) {
 		name          string
 		authorization string
 		customError   bool
+		noObserver    bool
 		wantStatus    int
 	}{
 		{name: "valid token", authorization: "Bearer " + validToken, wantStatus: http.StatusNoContent},
+		{name: "valid token without observer", authorization: "Bearer " + validToken,
+			noObserver: true, wantStatus: http.StatusNoContent},
+		{name: "valid token followed by rate limit", authorization: "Bearer " + validToken,
+			wantStatus: http.StatusTooManyRequests},
 		{name: "missing header", wantStatus: http.StatusUnauthorized},
 		{name: "wrong scheme", authorization: "Basic test", wantStatus: http.StatusUnauthorized},
 		{name: "invalid token", authorization: "Bearer " + invalidToken, wantStatus: http.StatusUnauthorized},
@@ -101,8 +106,16 @@ func TestJWTMiddleware(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			nextCalls, responderCalls := 0, 0
+			counts := &jwtOutcomeCounts{}
+			var observer Observer
+			if !tt.noObserver {
+				observer = counts
+			}
 			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				nextCalls++
+				if observer != nil && *counts != (jwtOutcomeCounts{authenticated: 1}) {
+					t.Errorf("outcomes before next = %+v, want one authenticated request", *counts)
+				}
 				want := identity.Identity{Issuer: issuer, Subject: subject, Method: identity.MethodJWT}
 				if got, ok := identity.FromContext(r.Context()); !ok || got != want {
 					t.Errorf("identity = (%+v, %t), want (%+v, true)", got, ok, want)
@@ -113,7 +126,7 @@ func TestJWTMiddleware(t *testing.T) {
 				if len(r.Header.Values("Authorization")) != 0 {
 					t.Error("next received the Authorization header")
 				}
-				w.WriteHeader(http.StatusNoContent)
+				w.WriteHeader(tt.wantStatus)
 			})
 			var responder ErrorResponder
 			if tt.customError {
@@ -128,7 +141,7 @@ func TestJWTMiddleware(t *testing.T) {
 					w.WriteHeader(status)
 				}
 			}
-			handler, err := NewMiddleware(next, verifier, responder)
+			handler, err := NewMiddleware(next, verifier, responder, observer)
 			if err != nil {
 				t.Fatalf("NewMiddleware() error = %v", err)
 			}
@@ -142,7 +155,18 @@ func TestJWTMiddleware(t *testing.T) {
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
 			}
-			if tt.wantStatus == http.StatusNoContent {
+			wantCounts := jwtOutcomeCounts{}
+			if !tt.noObserver {
+				if tt.wantStatus == http.StatusUnauthorized {
+					wantCounts.rejected = 1
+				} else {
+					wantCounts.authenticated = 1
+				}
+			}
+			if *counts != wantCounts {
+				t.Errorf("outcomes = %+v, want %+v", *counts, wantCounts)
+			}
+			if tt.wantStatus != http.StatusUnauthorized {
 				if nextCalls != 1 {
 					t.Errorf("next calls = %d, want 1", nextCalls)
 				}
@@ -163,3 +187,11 @@ func TestJWTMiddleware(t *testing.T) {
 		})
 	}
 }
+
+type jwtOutcomeCounts struct {
+	authenticated int
+	rejected      int
+}
+
+func (c *jwtOutcomeCounts) RecordAuthenticatedRequest() { c.authenticated++ }
+func (c *jwtOutcomeCounts) RecordRejectedRequest()      { c.rejected++ }
