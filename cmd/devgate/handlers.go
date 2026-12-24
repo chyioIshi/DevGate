@@ -17,6 +17,7 @@ import (
 	"github.com/chyioishi/devgate/internal/discovery"
 	"github.com/chyioishi/devgate/internal/errorresponse"
 	"github.com/chyioishi/devgate/internal/identity"
+	"github.com/chyioishi/devgate/internal/jwtauth"
 	"github.com/chyioishi/devgate/internal/metrics"
 	"github.com/chyioishi/devgate/internal/proxy"
 	"github.com/chyioishi/devgate/internal/ratelimit"
@@ -69,6 +70,12 @@ type apiKeyMiddlewareFactory func(
 	observer apikey.Observer,
 ) (http.Handler, error)
 
+type jwtMiddlewareFactory func(
+	next http.Handler,
+	policy router.JWTAuthenticationPolicy,
+	errorResponder jwtauth.ErrorResponder,
+) (http.Handler, error)
+
 func routeRuntimeFromRoutes(
 	routes []router.Route,
 	endpointResolver discovery.EndpointResolver,
@@ -78,6 +85,7 @@ func routeRuntimeFromRoutes(
 	circuitOpenTimeout time.Duration,
 	limiterFactory rateLimiterFactory,
 	apiKeyFactory apiKeyMiddlewareFactory,
+	jwtFactory jwtMiddlewareFactory,
 	circuitBreakerMetrics *metrics.CircuitBreaker,
 	rateLimiterMetrics *metrics.RateLimiter,
 	authenticationMetrics *metrics.Authentication,
@@ -440,39 +448,66 @@ func routeRuntimeFromRoutes(
 			)
 		}
 		if route.Authentication != nil {
-			if route.Authentication.JWT != nil {
-				return nil, fmt.Errorf(
-					"route %q: JWT authentication is not supported yet",
+			switch {
+			case route.Authentication.APIKey != nil:
+				if apiKeyFactory == nil {
+					return nil, fmt.Errorf(
+						"create API key middleware for route %q: API key middleware factory was not provided",
+						route.Name,
+					)
+				}
+				if route.Authentication.APIKey == nil {
+					return nil, fmt.Errorf(
+						"create API key middleware for route %q: API key authentication policy was not provided",
+						route.Name,
+					)
+				}
+				authenticationRouteMetrics := authenticationMetrics.ForRoute(
 					route.Name,
+					identity.MethodAPIKey,
 				)
-			}
-			if apiKeyFactory == nil {
-				return nil, fmt.Errorf(
-					"create API key middleware for route %q: API key middleware factory was not provided",
-					route.Name,
+				routeHandler, err = apiKeyFactory(
+					routeHandler,
+					*route.Authentication.APIKey,
+					routeErrorResponder.Write,
+					authenticationRouteMetrics,
 				)
-			}
-			if route.Authentication.APIKey == nil {
-				return nil, fmt.Errorf(
-					"create API key middleware for route %q: API key authentication policy was not provided",
-					route.Name,
+				if err != nil {
+					return nil, fmt.Errorf(
+						"create API key middleware for route %q: %w",
+						route.Name,
+						err,
+					)
+				}
+			case route.Authentication.JWT != nil:
+				if jwtFactory == nil {
+					return nil, fmt.Errorf(
+						"create JWT middleware for route %q: JWT middleware factory was not provided",
+						route.Name,
+					)
+				}
+				if route.Authentication.JWT == nil {
+					return nil, fmt.Errorf(
+						"create JWT middleware for route %q: JWT authentication policy was not provided",
+						route.Name,
+					)
+				}
+				routeHandler, err = jwtFactory(
+					routeHandler,
+					*route.Authentication.JWT,
+					routeErrorResponder.Write,
 				)
-			}
-			authenticationRouteMetrics := authenticationMetrics.ForRoute(
-				route.Name,
-				identity.MethodAPIKey,
-			)
-			routeHandler, err = apiKeyFactory(
-				routeHandler,
-				*route.Authentication.APIKey,
-				routeErrorResponder.Write,
-				authenticationRouteMetrics,
-			)
-			if err != nil {
+				if err != nil {
+					return nil, fmt.Errorf(
+						"create JWT middleware for route %q: %w",
+						route.Name,
+						err,
+					)
+				}
+			default:
 				return nil, fmt.Errorf(
-					"create API key middleware for route %q: %w",
+					"route %q: must be JWT or API key authenthication chosen",
 					route.Name,
-					err,
 				)
 			}
 		}

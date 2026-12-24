@@ -16,6 +16,7 @@ import (
 	"github.com/chyioishi/devgate/internal/config"
 	"github.com/chyioishi/devgate/internal/discovery"
 	"github.com/chyioishi/devgate/internal/gateway"
+	"github.com/chyioishi/devgate/internal/jwtauth"
 	"github.com/chyioishi/devgate/internal/metrics"
 	"github.com/chyioishi/devgate/internal/proxy"
 	"github.com/chyioishi/devgate/internal/ratelimit"
@@ -104,6 +105,35 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 		)
 	}
 
+	jwtClient := &http.Client{
+		Transport: &http.Transport{},
+		Timeout:   10 * time.Second,
+	}
+	defer jwtClient.CloseIdleConnections()
+
+	providersByName, err := newJWTProviders(
+		ctx,
+		jwtClient,
+		routes,
+		cfg.JWTProviders,
+		time.Minute,
+	)
+	if err != nil {
+		return fmt.Errorf("create JWT providers: %w", err)
+	}
+	jwtFactory := func(
+		next http.Handler,
+		policy router.JWTAuthenticationPolicy,
+		responder jwtauth.ErrorResponder,
+	) (http.Handler, error) {
+		return NewJWTMiddleware(
+			next,
+			policy,
+			providersByName,
+			responder,
+		)
+	}
+
 	dnsResolver, err := discovery.NewDNSResolver(net.DefaultResolver)
 	if err != nil {
 		return fmt.Errorf("create DNS resolver: %w", err)
@@ -150,6 +180,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 		cfg.UpstreamCircuitOpenTimeout,
 		limiterFactory,
 		apiKeyFactory,
+		jwtFactory,
 		circuitBreakerMetrics,
 		rateLimiterMetrics,
 		authenticationMetrics,
@@ -161,6 +192,19 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 	)
 	if err != nil {
 		return fmt.Errorf("create route handlers: %w", err)
+	}
+
+	for providerName, provider := range providersByName {
+		jwksLogger := logger.With("provider", providerName)
+		routeRuntime.backgroundRunners = append(
+			routeRuntime.backgroundRunners,
+			&JWKSRefresher{
+				cache:    provider.cache,
+				interval: time.Second * 20,
+				observer: &JWKSRefreshObserver{jwksLogger},
+				logger:   jwksLogger,
+			},
+		)
 	}
 
 	gatewayHandler := gateway.New(

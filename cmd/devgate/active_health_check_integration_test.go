@@ -47,6 +47,7 @@ func TestActiveHealthCheckFailsClosedWhenAllEndpointsAreUnhealthy(t *testing.T) 
 		testCircuitOpenTimeout,
 		newTestRateLimiterFactory(),
 		nil,
+		nil,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
 		newTestAuthenticationMetrics(),

@@ -44,8 +44,8 @@ change during active requests, or clients keep streaming connections open.
   per-route circuit breakers, active probes, and passive endpoint ejection.
 - **Traffic policies:** local or Redis-backed token buckets, per-route request
   timeouts, and streaming request-body limits.
-- **Security:** route-level API keys, optional TLS termination with a TLS 1.2
-  minimum and HTTP/2 negotiation, and CIDR-based forwarding-header trust.
+- **Security:** route-level API key or JWT authentication, optional TLS termination
+  with a TLS 1.2 minimum and HTTP/2 negotiation, and CIDR-based forwarding-header trust.
 - **Observability:** Prometheus metrics, structured text/JSON logs, request IDs,
   and a health endpoint.
 - **Route actions:** proxy to an upstream, return a static response, or redirect;
@@ -243,7 +243,8 @@ No production capacity claim is inferred from them.
 - Rate limits are per route, not per client or authenticated identity.
 - DNS discovery currently supports HTTP targets only; static pools also accept
   HTTPS endpoints.
-- Authentication currently uses API keys; there is no JWT/OIDC integration.
+- JWT authentication supports RS256 with explicitly configured HTTPS JWKS endpoints;
+  OIDC discovery and scope-based authorization are not implemented.
 - This repository does not yet provide an end-to-end capacity study or an
   audited security assessment. Deployment-specific hardening remains necessary.
 

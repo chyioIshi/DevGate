@@ -17,6 +17,7 @@ Its ready-to-run configuration is [`examples/local.yaml`](../examples/local.yaml
 ## Contents
 
 - [API key authentication](#api-key-authentication)
+- [JWT authentication](#jwt-authentication)
 - [TLS termination](#tls-termination)
 - [Path routing](#path-routing)
 - [Header routing](#header-routing)
@@ -74,11 +75,40 @@ Authentication exports
 `api_key`, and the outcome is `authenticated` or `rejected`. Credential names
 and secret values are intentionally excluded from metric labels.
 
-DevGate can parse and validate `jwt_providers` and route-level
-`authentication.jwt` configuration, but JWT authentication is not available
-at runtime yet. If a route selects JWT, DevGate refuses to start and names the
-route in the error. Leave JWT policies out of deployed route definitions until
-JWT authentication is supported.
+## JWT authentication
+
+Define a named provider and reference it from routes that require a Bearer JWT:
+
+```yaml
+jwt_providers:
+  company-sso:
+    issuer: https://identity.example.com/
+    audiences: [orders-api]
+    jwks_url: https://identity.example.com/.well-known/jwks.json
+    algorithms: [RS256]
+
+routes:
+  - name: protected-orders
+    protocol: http
+    path_prefix: /api/orders
+    upstream_url: http://orders-service:8080
+    authentication:
+      jwt:
+        provider: company-sso
+```
+
+A route can select JWT or API-key authentication, but not both. JWTs must
+identify a cached signing key by `kid` and pass signature and claims checks,
+including issuer, audience, expiration, and a non-blank subject.
+DevGate strips `Authorization` before forwarding authenticated requests.
+Missing or invalid credentials produce `401 Unauthorized` with
+`WWW-Authenticate: Bearer`.
+
+DevGate loads keys for referenced providers before serving traffic and refuses
+to start if an initial load fails. Routes that share a provider share its key
+cache. DevGate attempts refreshes every 20 seconds. On refresh failure, the
+previous keys remain usable until one minute after the last successful load.
+Requests never trigger a JWKS fetch, even when their `kid` is unknown.
 
 ## TLS termination
 
