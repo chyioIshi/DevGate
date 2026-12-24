@@ -72,8 +72,8 @@ before invoking later middleware or forwarding the request upstream.
 
 Authentication exports
 `devgate_authentication_requests_total{route,method,outcome}`. The method is
-`api_key`, and the outcome is `authenticated` or `rejected`. Credential names
-and secret values are intentionally excluded from metric labels.
+`api_key` or `jwt`, and the outcome is `authenticated` or `rejected`.
+Credential names, JWT key IDs, subjects, and secrets are excluded from labels.
 
 ## JWT authentication
 

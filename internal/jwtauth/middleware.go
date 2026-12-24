@@ -16,13 +16,21 @@ type ErrorResponder func(
 	int,
 )
 
+// Observer records JWT authentication outcomes.
+// Implementations must support concurrent requests.
+type Observer interface {
+	RecordAuthenticatedRequest()
+	RecordRejectedRequest()
+}
+
 // NewMiddleware requires a valid Bearer JWT, then calls next with the verified
 // identity in the request context and without the Authorization header.
-// A nil errorResponder uses http.Error.
+// A nil errorResponder uses http.Error. A nil observer disables reporting.
 func NewMiddleware(
 	next http.Handler,
 	verifier *Verifier,
 	errorResponder ErrorResponder,
+	observer Observer,
 ) (http.Handler, error) {
 	if next == nil {
 		return nil, errors.New("http handler was not provided")
@@ -33,12 +41,12 @@ func NewMiddleware(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, exists := bearerToken(r.Header)
 		if !exists {
-			writeUnauthorized(w, r, errorResponder)
+			writeUnauthorized(w, r, errorResponder, observer)
 			return
 		}
 		verifiedIdentity, err := verifier.Verify(token)
 		if err != nil {
-			writeUnauthorized(w, r, errorResponder)
+			writeUnauthorized(w, r, errorResponder, observer)
 			return
 		}
 		ctxIdentity := identity.Identity{
@@ -48,6 +56,9 @@ func NewMiddleware(
 		}
 		ctx := identity.NewContext(r.Context(), ctxIdentity)
 		r.Header.Del("Authorization")
+		if observer != nil {
+			observer.RecordAuthenticatedRequest()
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	},
 	), nil
@@ -80,7 +91,11 @@ func writeUnauthorized(
 	w http.ResponseWriter,
 	r *http.Request,
 	errorResponder ErrorResponder,
+	observer Observer,
 ) {
+	if observer != nil {
+		observer.RecordRejectedRequest()
+	}
 	w.Header().Set("WWW-Authenticate", "Bearer")
 	if errorResponder != nil {
 		errorResponder(w, r, http.StatusUnauthorized)

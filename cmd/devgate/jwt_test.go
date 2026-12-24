@@ -192,7 +192,7 @@ func TestNewJWTProviders(t *testing.T) {
 
 func TestNewJWTMiddlewareRejectsUnknownProvider(t *testing.T) {
 	policy := router.JWTAuthenticationPolicy{Provider: "missing-sso"}
-	handler, err := NewJWTMiddleware(http.NotFoundHandler(), policy, nil, nil)
+	handler, err := NewJWTMiddleware(http.NotFoundHandler(), policy, nil, nil, nil)
 	if handler != nil || err == nil || !strings.Contains(err.Error(), policy.Provider) {
 		t.Fatalf("NewJWTMiddleware() = %v, %v; want nil handler and an error naming the provider", handler, err)
 	}
@@ -229,7 +229,7 @@ func TestNewJWTMiddlewareUsesNamedProvider(t *testing.T) {
 	}, func(w http.ResponseWriter, _ *http.Request, status int) {
 		responderCalls++
 		w.WriteHeader(status)
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("NewJWTMiddleware() error = %v", err)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/chyioishi/devgate/internal/router"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestConfiguredJWTGatewayRoute(t *testing.T) {
@@ -58,17 +59,19 @@ func TestConfiguredJWTGatewayRoute(t *testing.T) {
 	}
 	factory := func(
 		next http.Handler, policy router.JWTAuthenticationPolicy, responder jwtauth.ErrorResponder,
+		observer jwtauth.Observer,
 	) (http.Handler, error) {
-		return NewJWTMiddleware(next, policy, providers, responder)
+		return NewJWTMiddleware(next, policy, providers, responder, observer)
 	}
+	registry := prometheus.NewRegistry()
 	runtime, err := routeRuntimeForAuthenticationTest(
-		routes, newTestRateLimiterFactory(), nil, factory, newTestAuthenticationMetrics(),
+		routes, newTestRateLimiterFactory(), nil, factory, metrics.NewAuthentication(registry),
 	)
 	if err != nil {
 		t.Fatalf("build route runtime: %v", err)
 	}
 	handler := gateway.New(
-		routeRouter, runtime.handlers, nil, discardLogger(), metrics.NewHTTP(prometheus.NewRegistry()),
+		routeRouter, runtime.handlers, nil, discardLogger(), metrics.NewHTTP(registry),
 	)
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
 		Issuer: cfg.Issuer, Subject: "client", Audience: jwt.ClaimStrings(cfg.Audiences),
@@ -104,5 +107,16 @@ func TestConfiguredJWTGatewayRoute(t *testing.T) {
 	}
 	if fetches != 1 {
 		t.Errorf("JWKS requests = %d, want only the initial fetch", fetches)
+	}
+	const wantMetrics = `
+# HELP devgate_authentication_requests_total Total number of HTTP requests by authentication method and outcome.
+# TYPE devgate_authentication_requests_total counter
+devgate_authentication_requests_total{method="jwt",outcome="authenticated",route="orders"} 1
+devgate_authentication_requests_total{method="jwt",outcome="rejected",route="orders"} 1
+`
+	if err := testutil.GatherAndCompare(
+		registry, strings.NewReader(wantMetrics), "devgate_authentication_requests_total",
+	); err != nil {
+		t.Fatalf("authentication metrics mismatch: %v", err)
 	}
 }

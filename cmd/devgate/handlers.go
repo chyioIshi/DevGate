@@ -74,6 +74,7 @@ type jwtMiddlewareFactory func(
 	next http.Handler,
 	policy router.JWTAuthenticationPolicy,
 	errorResponder jwtauth.ErrorResponder,
+	observer jwtauth.Observer,
 ) (http.Handler, error)
 
 func routeRuntimeFromRoutes(
@@ -492,10 +493,15 @@ func routeRuntimeFromRoutes(
 						route.Name,
 					)
 				}
+				authenticationRouteMetrics := authenticationMetrics.ForRoute(
+					route.Name,
+					identity.MethodJWT,
+				)
 				routeHandler, err = jwtFactory(
 					routeHandler,
 					*route.Authentication.JWT,
 					routeErrorResponder.Write,
+					authenticationRouteMetrics,
 				)
 				if err != nil {
 					return nil, fmt.Errorf(
