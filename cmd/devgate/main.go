@@ -125,12 +125,14 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 		next http.Handler,
 		policy router.JWTAuthenticationPolicy,
 		responder jwtauth.ErrorResponder,
+		observer jwtauth.Observer,
 	) (http.Handler, error) {
 		return NewJWTMiddleware(
 			next,
 			policy,
 			providersByName,
 			responder,
+			observer,
 		)
 	}
 

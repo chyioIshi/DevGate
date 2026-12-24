@@ -57,6 +57,7 @@ func NewJWTMiddleware(
 	authPolicy router.JWTAuthenticationPolicy,
 	providersByName map[string]jwtProvider,
 	errorResponder jwtauth.ErrorResponder,
+	observer jwtauth.Observer,
 ) (http.Handler, error) {
 	provider, exists := providersByName[authPolicy.Provider]
 	if !exists {
@@ -66,6 +67,7 @@ func NewJWTMiddleware(
 		next,
 		provider.verifier,
 		errorResponder,
+		observer,
 	)
 }
 
