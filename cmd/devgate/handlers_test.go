@@ -16,6 +16,7 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/chyioishi/devgate/internal/apikey"
+	"github.com/chyioishi/devgate/internal/jwtauth"
 	"github.com/chyioishi/devgate/internal/metrics"
 	"github.com/chyioishi/devgate/internal/ratelimit"
 	"github.com/chyioishi/devgate/internal/router"
@@ -46,6 +47,7 @@ func handlersFromRoutes(
 		circuitFailureThreshold,
 		circuitOpenTimeout,
 		newTestRateLimiterFactory(),
+		nil,
 		nil,
 		circuitBreakerMetrics,
 		rateLimiterMetrics,
@@ -165,6 +167,7 @@ func TestRouteRuntimeDNSDiscoveryStartsFailClosed(t *testing.T) {
 		testCircuitOpenTimeout,
 		newTestRateLimiterFactory(),
 		nil,
+		nil,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
 		newTestAuthenticationMetrics(),
@@ -234,6 +237,7 @@ func TestRouteRuntimeDNSDiscoveryPublishesResolvedEndpoints(t *testing.T) {
 		testCircuitFailureThreshold,
 		testCircuitOpenTimeout,
 		newTestRateLimiterFactory(),
+		nil,
 		nil,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
@@ -340,6 +344,7 @@ func TestRouteRuntimeFromRoutesCollectsActiveHealthCheckers(t *testing.T) {
 		testCircuitOpenTimeout,
 		newTestRateLimiterFactory(),
 		nil,
+		nil,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
 		newTestAuthenticationMetrics(),
@@ -383,6 +388,7 @@ func TestRouteRuntimeFromRoutesCollectsPassiveHealthRunner(t *testing.T) {
 		testCircuitFailureThreshold,
 		testCircuitOpenTimeout,
 		newTestRateLimiterFactory(),
+		nil,
 		nil,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
@@ -433,6 +439,7 @@ func TestRouteRuntimeFromRoutesCollectsActiveAndPassiveHealthRunners(t *testing.
 		testCircuitOpenTimeout,
 		newTestRateLimiterFactory(),
 		nil,
+		nil,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
 		newTestAuthenticationMetrics(),
@@ -477,6 +484,7 @@ func TestRouteRuntimeFromRoutesRequiresClientForActiveHealthCheck(t *testing.T) 
 		testCircuitFailureThreshold,
 		testCircuitOpenTimeout,
 		newTestRateLimiterFactory(),
+		nil,
 		nil,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
@@ -1514,6 +1522,7 @@ func TestRouteRuntimeAppliesRedisRateLimit(t *testing.T) {
 		testCircuitOpenTimeout,
 		limiterFactory,
 		nil,
+		nil,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
 		newTestAuthenticationMetrics(),
@@ -1603,6 +1612,7 @@ func TestRouteRuntimeAuthenticatesBeforeRateLimit(t *testing.T) {
 		[]router.Route{route},
 		limiterFactory,
 		apiKeyFactory,
+		nil,
 		authenticationMetrics,
 	)
 	if err != nil {
@@ -1663,6 +1673,7 @@ func TestRouteRuntimeRequiresAPIKeyFactory(t *testing.T) {
 		[]router.Route{route},
 		newTestRateLimiterFactory(),
 		nil,
+		nil,
 		newTestAuthenticationMetrics(),
 	)
 	if err == nil {
@@ -1676,7 +1687,7 @@ func TestRouteRuntimeRequiresAPIKeyFactory(t *testing.T) {
 	}
 }
 
-func TestRouteRuntimeRequiresAPIKeyPolicy(t *testing.T) {
+func TestRouteRuntimeRequiresAuthenticationMechanism(t *testing.T) {
 	route := testAuthenticatedDirectResponseRoute()
 	route.Authentication.APIKey = nil
 	apiKeyFactory := func(
@@ -1693,6 +1704,7 @@ func TestRouteRuntimeRequiresAPIKeyPolicy(t *testing.T) {
 		[]router.Route{route},
 		newTestRateLimiterFactory(),
 		apiKeyFactory,
+		nil,
 		newTestAuthenticationMetrics(),
 	)
 	if err == nil {
@@ -1701,8 +1713,8 @@ func TestRouteRuntimeRequiresAPIKeyPolicy(t *testing.T) {
 	if runtime != nil {
 		t.Errorf("routeRuntimeFromRoutes() = %#v, want nil", runtime)
 	}
-	if !strings.Contains(err.Error(), "API key authentication policy was not provided") {
-		t.Errorf("routeRuntimeFromRoutes() error = %q, want policy context", err)
+	if !strings.Contains(err.Error(), route.Name) {
+		t.Errorf("routeRuntimeFromRoutes() error = %q, want route name", err)
 	}
 }
 
@@ -1730,6 +1742,7 @@ func TestRouteRuntimeRejectsJWTUntilMiddlewareIsAvailable(t *testing.T) {
 		routes,
 		newTestRateLimiterFactory(),
 		apiKeyFactory,
+		nil,
 		newTestAuthenticationMetrics(),
 	)
 	if err == nil {
@@ -1738,9 +1751,76 @@ func TestRouteRuntimeRejectsJWTUntilMiddlewareIsAvailable(t *testing.T) {
 	if runtime != nil {
 		t.Error("routeRuntimeFromRoutes() returned a runtime for an unprotected JWT route")
 	}
-	const want = `route "protected": JWT authentication is not supported yet`
+	const want = `route "protected": JWT middleware factory was not provided`
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("routeRuntimeFromRoutes() error = %q, want error containing %q", err, want)
+	}
+}
+
+func TestRouteRuntimePreservesJWTFactoryError(t *testing.T) {
+	route := testJWTDirectResponseRoute()
+	cause := errors.New("JWT provider unavailable")
+	factory := func(http.Handler, router.JWTAuthenticationPolicy, jwtauth.ErrorResponder) (http.Handler, error) {
+		return nil, cause
+	}
+	runtime, err := routeRuntimeForAuthenticationTest(
+		[]router.Route{route}, newTestRateLimiterFactory(), nil, factory, newTestAuthenticationMetrics(),
+	)
+	if runtime != nil || !errors.Is(err, cause) {
+		t.Fatalf("routeRuntimeFromRoutes() must return no runtime and preserve the factory error; got %v", err)
+	}
+	if !strings.Contains(err.Error(), route.Name) {
+		t.Errorf("error = %q, want route name %q", err, route.Name)
+	}
+}
+
+func TestRouteRuntimeAppliesJWTBeforeRateLimit(t *testing.T) {
+	route := testJWTDirectResponseRoute()
+	route.RateLimit = &router.RateLimitPolicy{Backend: router.RateLimitBackendLocal, RequestsPerSecond: 1, Burst: 1}
+	limiter := &countingAllowedLimiter{}
+	limiterFactory := func(string, router.RateLimitPolicy) (ratelimit.Limiter, error) {
+		return limiter, nil
+	}
+	factory := func(
+		next http.Handler, policy router.JWTAuthenticationPolicy, responder jwtauth.ErrorResponder,
+	) (http.Handler, error) {
+		if policy.Provider != route.Authentication.JWT.Provider {
+			t.Errorf("JWT factory received provider %q, want %q", policy.Provider, route.Authentication.JWT.Provider)
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "" {
+				responder(w, r, http.StatusUnauthorized)
+				return
+			}
+			next.ServeHTTP(w, r)
+		}), nil
+	}
+	runtime, err := routeRuntimeForAuthenticationTest(
+		[]router.Route{route}, limiterFactory, nil, factory, newTestAuthenticationMetrics(),
+	)
+	if err != nil {
+		t.Fatalf("routeRuntimeFromRoutes() error = %v", err)
+	}
+	handler := runtime.handlers[route.Name]
+	rejected := httptest.NewRecorder()
+	handler.ServeHTTP(rejected, httptest.NewRequest(http.MethodGet, route.PathPrefix, nil))
+	if rejected.Code != http.StatusUnauthorized || limiter.calls != 0 {
+		t.Errorf("rejected request: status = %d, limiter calls = %d; want 401 and 0", rejected.Code, limiter.calls)
+	}
+	req := httptest.NewRequest(http.MethodGet, route.PathPrefix, nil)
+	req.Header.Set("Authorization", "Bearer accepted-by-stub")
+	accepted := httptest.NewRecorder()
+	handler.ServeHTTP(accepted, req)
+	if accepted.Code != http.StatusNoContent || limiter.calls != 1 {
+		t.Errorf("accepted request: status = %d, limiter calls = %d; want 204 and 1", accepted.Code, limiter.calls)
+	}
+}
+
+func testJWTDirectResponseRoute() router.Route {
+	return router.Route{
+		Name: "protected", PathPrefix: "/protected",
+		DirectResponse: &router.DirectResponse{StatusCode: http.StatusNoContent},
+		Authentication: &router.AuthenticationPolicy{JWT: &router.JWTAuthenticationPolicy{Provider: "company-sso"}},
 	}
 }
 
@@ -2109,6 +2189,7 @@ func routeRuntimeForAuthenticationTest(
 	routes []router.Route,
 	limiterFactory rateLimiterFactory,
 	apiKeyFactory apiKeyMiddlewareFactory,
+	jwtFactory jwtMiddlewareFactory,
 	authenticationMetrics *metrics.Authentication,
 ) (*routeRuntime, error) {
 	return routeRuntimeFromRoutes(
@@ -2120,6 +2201,7 @@ func routeRuntimeForAuthenticationTest(
 		testCircuitOpenTimeout,
 		limiterFactory,
 		apiKeyFactory,
+		jwtFactory,
 		newTestCircuitBreakerMetrics(),
 		newTestRateLimiterMetrics(),
 		authenticationMetrics,
